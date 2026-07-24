@@ -1,19 +1,33 @@
-# Industrial Valve Controller
+# Industrial Valve Controller — Flame-Exposure Materials Test Bench
 
-A supervisory control application for a two-valve cooling / fluid system, built in Python with a Tkinter HMI, a discrete PID core, and live Tinkerforge I/O. The controller orchestrates a small **4–20 mA proportional valve** and a large **PWM-driven DC valve** under a single command signal, with hysteresis-based valve staging, thermocouple safety interlocks, Hall-sensor flow measurement, live plotting, and timestamped CSV logging.
+Supervisory controller for a **materials fire-resistance test bench**. A metal specimen plate is exposed to a controlled flame while the plate temperature is held constant by modulating a cooling-fluid loop. The controller drives two mutually exclusive valves — a fine **4–20 mA proportional valve** and a large **PWM-driven DC valve** — under a single PID command, with hysteresis-based staging between the two so the plate temperature stays inside its operating window regardless of flame intensity.
+
+Written in Python with a Tkinter HMI, a discrete PID core, live Matplotlib plotting, timestamped CSV logging, and Tinkerforge I/O.
+
+---
+
+## Why this exists
+
+The bench evaluates how different materials behave under sustained flame exposure. Three constraints have to be met simultaneously during a run:
+
+1. **Protect the specimen from over-conditioning** — the plate temperature must stay within the defined test window. Runaway heat invalidates the material result.
+2. **Protect the cameras and instruments** — high-resolution cameras and thermal imagers sit close to the flame and cannot tolerate uncontrolled heat soak.
+3. **Deliver stable imaging conditions** — a plate whose temperature drifts changes emissivity, convection plume, and shadowing, degrading the recorded footage.
+
+The two-valve cooling architecture is what makes this possible: the small proportional valve provides fine trim near the setpoint, and the big valve provides the bulk cooling capacity plus the guaranteed safety response when a thermocouple fails or the plate exceeds its upper limit.
 
 ---
 
 ## Overview
 
-The plant has two mutually exclusive valves that together cover the full cooling-demand range:
+The plant has two mutually exclusive cooling valves that together cover the full demand range:
 
 | Valve | Actuator | Interface | Role |
 |-------|----------|-----------|------|
-| SMALL | Tinkerforge Industrial Analog Out v2 | 4–20 mA loop | Fine control at low/medium demand |
-| BIG   | Tinkerforge Performance DC / DC v2 Bricklet | PWM (450 Hz) | High demand and all safety actions |
+| SMALL | Tinkerforge Industrial Analog Out v2 | 4–20 mA loop | Fine trim at low/medium cooling demand — normal operating region |
+| BIG   | Tinkerforge Performance DC / DC v2 Bricklet | PWM (450 Hz) | High demand under intense flame and all safety actions |
 
-A single PID loop produces `total_cmd ∈ [0, 100]`. A supervisor layer decides which physical valve receives that command, remaps the effective percentage through a per-valve dead-zone / linearization curve, and enforces the safety state when a thermocouple fails or a temperature limit is exceeded.
+A single PID loop produces `total_cmd ∈ [0, 100]` from the plate-temperature error. A supervisor layer decides which physical valve receives that command, remaps the effective percentage through a per-valve dead-zone / linearization curve, and forces the safety state (SMALL closed, BIG fully open) whenever a thermocouple is invalid or a temperature limit is exceeded — guaranteeing maximum cooling to the plate and the camera line-of-sight.
 
 ---
 
@@ -36,13 +50,14 @@ A single PID loop produces `total_cmd ∈ [0, 100]`. A supervisor layer decides 
 
 ## Hardware Requirements
 
+- **Materials test bench** with a specimen plate exposed to a controlled flame source, high-resolution cameras / thermal imagers observing the plate, and a pressurized cooling-fluid supply feeding both valves.
 - Tinkerforge Master Brick reachable over `brickd` at `localhost:4223` (host/port configurable in `CONFIG`).
-- 3 × Thermocouple Bricklet v2 (inlet / surface / outlet) — UIDs `2eGk`, `2eZX`, `2eGm`.
-- 1 × Industrial Analog Out Bricklet v2 (SMALL valve, 4–20 mA) — UID `2dDe`.
-- 1 × Performance DC Bricklet (preferred) or DC Bricklet v2 (BIG valve, PWM) — UID `Z3G`.
-- 1 × Industrial Counter Bricklet v2 (preferred) or v1 (Hall flow sensor, `COUNTER_CHANNEL = 0`) — UID `VvR`.
-- Proportional 4–20 mA valve for the small line.
-- PWM/DC-driven valve for the big line; polarity set by `BIG_VALVE_POLARITY`.
+- **3 × Thermocouple Bricklet v2** — inlet / plate-surface / outlet — UIDs `2eGk`, `2eZX`, `2eGm`. The surface TC is the PID input; inlet/outlet close the energy balance and drive mass-flow reporting.
+- **1 × Industrial Analog Out Bricklet v2** (SMALL valve, 4–20 mA) — UID `2dDe`.
+- **1 × Performance DC Bricklet** (preferred) or DC Bricklet v2 (BIG valve, PWM) — UID `Z3G`.
+- **1 × Industrial Counter Bricklet v2** (preferred) or v1 (Hall flow sensor, `COUNTER_CHANNEL = 0`) — UID `VvR`.
+- Proportional 4–20 mA valve for the SMALL cooling line.
+- PWM/DC-driven valve for the BIG cooling line; polarity set by `BIG_VALVE_POLARITY`.
 - Hall-effect flow meter installed downstream of the active valve.
 
 UIDs and channel assignments live at the top of `src/valve_controller_supervisor.py` in the `CONFIG` block — edit them to match your installation.
