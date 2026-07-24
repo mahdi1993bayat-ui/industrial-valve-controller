@@ -1,0 +1,2 @@
+matplotlib>=3.7
+tinkerforge>=2.1.30
